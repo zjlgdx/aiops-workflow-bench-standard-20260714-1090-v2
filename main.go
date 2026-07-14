@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -51,7 +52,59 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	if len(args) == 1 && args[0] == "list" {
+	if len(args) > 0 && args[0] == "done" {
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "usage: todo done <id>")
+			return 2
+		}
+		id, err := strconv.Atoi(args[1])
+		if err != nil || id < 1 {
+			fmt.Fprintf(stderr, "invalid todo ID: %s\n", args[1])
+			return 1
+		}
+
+		path, ok := databasePath(stderr)
+		if !ok {
+			return 1
+		}
+		todos, err := loadTodos(path)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		for i := range todos {
+			if todos[i].ID != id {
+				continue
+			}
+			if todos[i].Status != "done" {
+				todos[i].Status = "done"
+				if err := saveTodos(path, todos); err != nil {
+					fmt.Fprintln(stderr, err)
+					return 1
+				}
+			}
+			fmt.Fprintf(stdout, "completed %d\n", id)
+			return 0
+		}
+		fmt.Fprintf(stderr, "todo %d not found\n", id)
+		return 1
+	}
+
+	if len(args) > 0 && args[0] == "list" {
+		status := ""
+		switch {
+		case len(args) == 1:
+		case len(args) == 3 && args[1] == "--status":
+			status = args[2]
+			if status != "active" && status != "done" {
+				fmt.Fprintf(stderr, "unsupported status: %s\n", status)
+				return 1
+			}
+		default:
+			fmt.Fprintln(stderr, "usage: todo list [--status active|done]")
+			return 2
+		}
+
 		path, ok := databasePath(stderr)
 		if !ok {
 			return 1
@@ -65,6 +118,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return todos[i].ID < todos[j].ID
 		})
 		for _, item := range todos {
+			if status != "" && item.Status != status {
+				continue
+			}
 			fmt.Fprintf(stdout, "%d\t%s\t%s\n", item.ID, item.Status, item.Title)
 		}
 		return 0
